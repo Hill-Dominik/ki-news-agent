@@ -10,18 +10,24 @@ Workflows (weekly-summary, weekly-telegram-send) an.
 import json
 import os
 import re
-from datetime import date
+import sys
+from datetime import date, datetime
 
 from dotenv import load_dotenv
 load_dotenv()
 
 import anthropic
-import requests
 from google.cloud import texttospeech
 from google.oauth2 import service_account
 
 from db import get_client
 from utils import hole_eintraege, gruppiere_nach_kategorie, formatiere_fuer_prompt
+from telegram_versand import telegram_post
+
+# Ablage der zuletzt erzeugten MP3 (nur wo /data existiert, also im Container auf dienste).
+# Damit kann man nach einem Versandfehler nachsenden, ohne neu zu erzeugen:
+#   python src/daily_podcast.py --nachsenden
+ABLAGE = os.environ.get("PODCAST_ABLAGE", "/data/podcast_letzter.mp3")
 
 MODELL = "claude-haiku-4-5-20251001"  # seit 23.11.2026 statt Sonnet (Kostensenkung)
 STIMME = "de-DE-Neural2-B"  # maennliche Stimme; de-DE-Neural2-A waere weiblich
@@ -129,15 +135,40 @@ def erzeuge_audio(text: str) -> bytes:
 
 
 def sende_telegram_audio(audio_bytes: bytes, titel: str, chat_id: str | None = None) -> None:
-    token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = chat_id or os.environ["TELEGRAM_CHAT_ID"]
-    response = requests.post(
-        f"https://api.telegram.org/bot{token}/sendAudio",
+    telegram_post(
+        "sendAudio",
+        timeout=60,
         data={"chat_id": chat_id, "title": titel},
         files={"audio": ("podcast.mp3", audio_bytes, "audio/mpeg")},
-        timeout=60,
     )
-    response.raise_for_status()
+
+
+def speichere_ablage(audio_bytes: bytes) -> None:
+    """MP3 vor dem Versand ablegen. Fehler hier stoppen den Versand nicht."""
+    ordner = os.path.dirname(ABLAGE)
+    if not ordner or not os.path.isdir(ordner):
+        return  # z. B. GitHub Actions: kein /data
+    try:
+        tmp = ABLAGE + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(audio_bytes)
+        os.replace(tmp, ABLAGE)
+        print(f"MP3 abgelegt: {ABLAGE}")
+    except OSError as e:
+        print(f"MP3 nicht abgelegt ({type(e).__name__}), Versand laeuft trotzdem.")
+
+
+def nachsenden() -> None:
+    """Zuletzt abgelegte MP3 erneut an den Kanal schicken (ohne Neu-Erzeugen)."""
+    if not os.path.exists(ABLAGE):
+        print(f"Keine Ablage gefunden: {ABLAGE}")
+        sys.exit(2)
+    with open(ABLAGE, "rb") as f:
+        audio_bytes = f.read()
+    tag = datetime.fromtimestamp(os.path.getmtime(ABLAGE)).strftime("%d.%m.%Y")
+    sende_telegram_audio(audio_bytes, titel=f"KI-News-Podcast {tag}")
+    print(f"Podcast vom {tag} nachgesendet ({len(audio_bytes) / 1024:.0f} KB).")
 
 
 def lies_test_chat_id() -> str | None:
@@ -190,6 +221,7 @@ def main():
             print("TEST_MODUS: Podcast NICHT verschickt, als Datei gespeichert.")
         return
 
+    speichere_ablage(audio_bytes)
     heute = date.today().strftime("%d.%m.%Y")
     sende_telegram_audio(audio_bytes, titel=f"KI-News-Podcast {heute}")
 
@@ -197,4 +229,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if "--nachsenden" in sys.argv[1:]:
+        nachsenden()
+    else:
+        main()

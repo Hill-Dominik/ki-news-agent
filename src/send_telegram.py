@@ -10,9 +10,8 @@ import os
 from dotenv import load_dotenv
 load_dotenv()
 
-import requests
-
 from db import get_client
+from telegram_versand import telegram_post
 
 DASHBOARD_URL = "https://dome-ki-news.streamlit.app/"
 
@@ -29,14 +28,8 @@ def hole_neuesten_teaser(client) -> dict | None:
 
 
 def sende_telegram_nachricht(text: str) -> None:
-    token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
-    response = requests.post(
-        f"https://api.telegram.org/bot{token}/sendMessage",
-        json={"chat_id": chat_id, "text": text},
-        timeout=10,
-    )
-    response.raise_for_status()
+    telegram_post("sendMessage", timeout=10, json={"chat_id": chat_id, "text": text})
 
 
 def main():

@@ -134,8 +134,8 @@ def erzeuge_audio(text: str) -> bytes:
     return b"".join(audio_teile)  # einfaches Aneinanderhaengen der MP3-Teile
 
 
-def sende_telegram_audio(audio_bytes: bytes, titel: str, chat_id: str | None = None) -> None:
-    chat_id = chat_id or os.environ["TELEGRAM_CHAT_ID"]
+def sende_telegram_audio(audio_bytes: bytes, titel: str) -> None:
+    chat_id = os.environ["TELEGRAM_CHAT_ID"]
     telegram_post(
         "sendAudio",
         timeout=60,
@@ -171,21 +171,6 @@ def nachsenden() -> None:
     print(f"Podcast vom {tag} nachgesendet ({len(audio_bytes) / 1024:.0f} KB).")
 
 
-def lies_test_chat_id() -> str | None:
-    """
-    Private Chat-ID fuer Testversand. Wird beim manuellen Start als
-    workflow_dispatch-Input uebergeben und hier direkt aus der Event-Datei
-    gelesen - so taucht sie weder im Code noch im oeffentlichen Log auf.
-    """
-    pfad = os.environ.get("GITHUB_EVENT_PATH")
-    if not pfad or not os.path.exists(pfad):
-        return None
-    with open(pfad, encoding="utf-8") as f:
-        event = json.load(f)
-    wert = str((event.get("inputs") or {}).get("test_chat_id") or "").strip()
-    return wert or None
-
-
 def main():
     client = get_client()
 
@@ -207,18 +192,12 @@ def main():
 
     if os.environ.get("TEST_MODUS", "").lower() == "true":
         # Testlauf: NICHT in den oeffentlichen Kanal senden, sondern MP3 +
-        # Sprechtext als Datei ablegen (Workflow laedt sie als Artifact hoch).
+        # Sprechtext nur als Datei ablegen.
         with open("podcast_test.mp3", "wb") as f:
             f.write(audio_bytes)
         with open("podcast_test.txt", "w", encoding="utf-8") as f:
             f.write(sprechtext)
-        test_chat = lies_test_chat_id()
-        if test_chat:
-            heute = date.today().strftime("%d.%m.%Y")
-            sende_telegram_audio(audio_bytes, titel=f"TEST KI-News-Podcast {heute}", chat_id=test_chat)
-            print("TEST_MODUS: Podcast privat an Test-Chat geschickt (nicht an den Kanal).")
-        else:
-            print("TEST_MODUS: Podcast NICHT verschickt, als Datei gespeichert.")
+        print("TEST_MODUS: Podcast NICHT verschickt, als Datei gespeichert.")
         return
 
     speichere_ablage(audio_bytes)

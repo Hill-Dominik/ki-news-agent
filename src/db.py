@@ -3,7 +3,7 @@ db.py - Supabase-Anbindung fuer den KI-News-Agenten.
 
 Nutzt den service_role-Key (voller Schreibzugriff, umgeht Row Level Security).
 Der Key kommt AUSSCHLIESSLICH aus der Umgebungsvariable SUPABASE_SERVICE_KEY
-(lokal via .env, in der Automatisierung via GitHub Actions Secret) und darf
+(lokal und auf dem Server via .env, nie im Repo) und darf
 niemals im Code, in Commits oder im Klartext irgendwo landen.
 """
 

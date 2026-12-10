@@ -148,7 +148,7 @@ def speichere_ablage(audio_bytes: bytes) -> None:
     """MP3 vor dem Versand ablegen. Fehler hier stoppen den Versand nicht."""
     ordner = os.path.dirname(ABLAGE)
     if not ordner or not os.path.isdir(ordner):
-        return  # z. B. GitHub Actions: kein /data
+        return  # z. B. lokal: kein /data
     try:
         tmp = ABLAGE + ".tmp"
         with open(tmp, "wb") as f:

@@ -1,12 +1,12 @@
 """
 main.py - Orchestriert einen kompletten Lauf des KI-News-Agenten:
 
-1) Kandidaten sammeln (RSS-Prioritaetsquellen + ergaenzende Google-Suche)
+1) Kandidaten sammeln (RSS-Prioritaetsquellen + ergaenzende Websuche ueber die Claude-API)
 2) Dedup Stufe 1: URL-Exact-Match gegen die Datenbank
 3) Claude-Bewertung in Paketen von bis zu 10 Artikeln (inkl. Dedup Stufe 2)
 4) Nicht-Duplikate mit Zusammenfassung/Kategorie/Relevanz in die DB schreiben
 
-Wird taeglich per GitHub Actions ausgefuehrt (.github/workflows/daily_run.yml),
+Wird taeglich per n8n auf dem eigenen Server gestartet,
 kann aber genauso gut lokal mit "python src/main.py" laufen.
 """
 
@@ -14,8 +14,8 @@ from datetime import date
 
 from dotenv import load_dotenv
 
-# Laedt eine lokale .env falls vorhanden. In GitHub Actions ohne Wirkung,
-# da die Secrets dort bereits als echte Umgebungsvariablen gesetzt sind.
+# Laedt eine .env falls vorhanden (lokal und auf dem Server). Bereits
+# gesetzte Umgebungsvariablen werden dabei nicht ueberschrieben.
 load_dotenv()
 
 from db import (

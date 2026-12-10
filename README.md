@@ -1,27 +1,28 @@
 # KI-News-Agent
 
-Automatisierter Research-, Bewertungs- und Distributions-Agent für KI-News — recherchiert täglich eigenständig, bewertet die Relevanz und spielt die Ergebnisse auf mehreren Kanälen aus.
+Automatisierter Research-, Bewertungs- und Distributions-Agent für KI-News: recherchiert täglich eigenständig, bewertet die Relevanz mit KI und spielt die Ergebnisse auf mehreren Kanälen aus – inklusive täglichem Audio-Podcast.
 
-Entstanden als Portfolio-Projekt während der Umschulung zum Fachinformatiker für Systemintegration (FISI).
+Entstanden als Portfolio-Projekt während der Umschulung zum Fachinformatiker für Systemintegration (FISI). Seit Ende November 2026 läuft der Agent nicht mehr über GitHub Actions, sondern über **n8n auf meinem eigenen Server** (Homelab).
 
 🔗 **Live-Dashboard:** [dome-ki-news.streamlit.app](https://dome-ki-news.streamlit.app)
 📡 **Telegram-Kanal:** [t.me/KI_NEWS_AGENT](https://t.me/KI_NEWS_AGENT)
 
 ---
 
-## Was macht das Projekt
+## Was macht der Agent?
 
 Jeden Tag läuft vollautomatisch eine Pipeline, die:
 
-1. aktuelle KI-News recherchiert (Anthropic Web-Search-Tool),
-2. die Fundstellen bewertet, kategorisiert und dedupliziert,
-3. die Ergebnisse persistent in einer Datenbank ablegt,
-4. sie über drei Kanäle ausspielt:
-   - **Dashboard** (Streamlit) — laufende Übersicht aller Einträge
-   - **Telegram-Kanal** — wöchentlicher Rückblick (Di., 07:30 UTC)
-   - **Täglicher Podcast** — gesprochene Zusammenfassung per Text-to-Speech, automatisch im Kanal gepostet
+1. **recherchiert** – RSS-Feeds ausgewählter Quellen (u. a. OpenAI, Google DeepMind, heise, MIT Technology Review, Ars Technica) plus ergänzende Websuche über die Claude-API,
+2. **prüft** – Duplikate per URL-Abgleich und inhaltlich per KI erkennen,
+3. **bewertet** – Claude Haiku fasst jeden Artikel zusammen, vergibt Kategorie und Relevanz (Hoch / Mittel / Niedrig) mit Begründung,
+4. **speichert** – strukturiert in einer PostgreSQL-Datenbank (Supabase),
+5. **ausspielt**:
+   - **Dashboard** (Streamlit) – alle Einträge mit Filtern und Link zur Originalquelle
+   - **Täglicher Podcast** – KI-Sprechtext der Tagesnews, vertont mit Google Cloud Text-to-Speech, als MP3 im Telegram-Kanal
+   - **Wochenrückblick** – montags von Claude Sonnet geschrieben (Dashboard), dienstags als Teaser im Telegram-Kanal
 
-Kein manueller Eingriff nötig — die GitHub-Actions-Cronjobs übernehmen Recherche, Bewertung und Versand komplett eigenständig.
+Kein manueller Eingriff nötig.
 
 ---
 
@@ -29,22 +30,37 @@ Kein manueller Eingriff nötig — die GitHub-Actions-Cronjobs übernehmen Reche
 
 ```mermaid
 flowchart LR
-    A[GitHub Actions Cron\n04:00 UTC, täglich] --> B[Python Pipeline]
-    B --> C[Anthropic API\nweb_search + Claude Haiku 4.5]
-    C --> D[(Supabase / PostgreSQL)]
-    D --> E[Streamlit Dashboard]
-    D --> F[GitHub Actions Cron\nDi. 07:30 UTC]
-    F --> G[Claude Sonnet\nWochenrückblick]
-    G --> H[Telegram-Kanal]
-    D --> I[Google Cloud TTS\ntäglicher Podcast]
-    I --> H
+    A[n8n<br/>eigener Server] -->|täglich| B[Sammeln & Bewerten<br/>Python]
+    A -->|täglich| P[Podcast<br/>Python]
+    A -->|wöchentlich| W[Wochenrückblick<br/>Python]
+    B --> C[Claude API<br/>Websuche + Haiku]
+    C --> D[(Supabase<br/>PostgreSQL)]
+    D --> P
+    P --> T[Google Cloud TTS]
+    T --> H[Telegram-Kanal]
+    D --> W
+    W --> S[Claude Sonnet]
+    S --> D
+    W --> H
+    D --> E[Streamlit-Dashboard]
 ```
 
-**Ablauf:**
-- **Daily Run** (`daily_run.yml`, 04:00 UTC): Recherche über Anthropics `web_search`-Tool, Bewertung/Kategorisierung mit Claude Haiku 4.5, Schreiben nach Supabase
-- **Weekly Run** (`weekly-summary.yml` + `weekly-telegram-send.yml`, Di. 07:30 UTC): Claude Sonnet fasst die Woche zusammen, anschließend Versand als Wochenrückblick in den Telegram-Kanal
-- **Daily Podcast** (`daily-podcast.yml`): Google Cloud TTS generiert eine gesprochene Zusammenfassung des Tages, wird als Audio-Nachricht über den Telegram-Bot verschickt
-- **Dashboard**: Streamlit liest live aus Supabase, zeigt laufende Einträge + Wochenrückblicke
+**Ablauf kurz:** n8n übernimmt die Zeitsteuerung und startet die Python-Skripte aus diesem Repo. Die Skripte holen die News, lassen sie von Claude bewerten und schreiben alles nach Supabase. Daraus entstehen der tägliche Podcast (KI-Zusammenfassung → Google Cloud TTS → Telegram), der Wochenrückblick und das Dashboard.
+
+| Job | Rhythmus | Skript |
+|---|---|---|
+| Sammeln & Bewerten | täglich, früh morgens | `src/main.py` |
+| Podcast | täglich, direkt danach | `src/daily_podcast.py` |
+| Wochenrückblick erzeugen | montags | `src/weekly_summary.py` |
+| Wochen-Teaser an Telegram | dienstags | `src/send_telegram.py` |
+
+---
+
+## Warum der Umzug auf den eigenen Server?
+
+- **Kontrolle:** GitHub startete die geplanten Läufe zuletzt teils um Stunden verspätet. Mit n8n laufen die Jobs pünktlich, Logs und Fehler sehe ich direkt auf meinem Server.
+- **Kosten:** Keine zusätzlichen Hosting-Kosten – der Server läuft ohnehin. Parallel wurden die API-Kosten optimiert (Bewertung in Paketen, schlankere Websuche, günstigeres Modell für den Podcast): von ca. 8 auf **ca. 2,50–3 USD pro Monat**.
+- **Lernwert:** Workflow-Automatisierung mit n8n, Betrieb eines eigenen Dienstes im Homelab – genau die Themen aus der FISI-Umschulung.
 
 ---
 
@@ -52,13 +68,23 @@ flowchart LR
 
 | Bereich | Technologie |
 |---|---|
-| Sprache | Python |
-| Automatisierung | GitHub Actions (Cron) |
+| Sprache | Python 3.12 |
+| Automatisierung | n8n (self-hosted, eigener Server) |
 | Datenbank | Supabase (PostgreSQL) |
-| KI / Research | Anthropic API — `web_search` Tool, Claude Haiku 4.5 (täglich), Claude Sonnet (Wochenrückblick) |
+| KI | Claude API – Websuche, Claude Haiku 4.5 (Bewertung, Podcast-Text), Claude Sonnet (Wochenrückblick) |
+| Sprachausgabe | Google Cloud Text-to-Speech (SSML für korrekte Aussprache von „KI“, „IT“, „AI“) |
 | Dashboard | Streamlit (Streamlit Community Cloud) |
 | Distribution | Telegram Bot API |
-| Sprachausgabe | Google Cloud Text-to-Speech |
+
+**Laufende Kosten:** ca. 2,50–3 USD/Monat (Claude-API). Supabase, Google TTS und Streamlit laufen im kostenlosen Kontingent.
+
+---
+
+## Zuverlässigkeit
+
+- **Retry beim Telegram-Versand:** bis zu 3 Versuche bei Netzwerkfehlern, Zeitüberschreitung oder Überlastung; andere Fehler brechen sofort ab
+- **Podcast nachsenden:** die letzte MP3 wird vor dem Versand abgelegt und kann mit `python src/daily_podcast.py --nachsenden` erneut verschickt werden, ohne neu zu erzeugen
+- **Robustes Parsing:** KI-Antworten werden geprüft; schlägt ein Bewertungspaket fehl, werden die Artikel einzeln nachbewertet
 
 ---
 
@@ -68,20 +94,17 @@ flowchart LR
 |---|---|
 | `quellen` | Erfasste Quellen der recherchierten News |
 | `kategorien` | Kategorisierung der Einträge |
-| `news_eintraege` | Einzelne bewertete News-Einträge (Kern-Tabelle) |
+| `news_eintraege` | Einzelne bewertete News-Einträge (Kern-Tabelle, Zusatzdaten als JSONB) |
 | `wochenrueckblicke` | Generierte wöchentliche Zusammenfassungen |
-
-<!-- TODO Dominik: ggf. Spalten/Relationen ergänzen, falls für Bewerbung relevant -->
 
 ---
 
 ## Design System
 
-Konsistentes "Dark Tech / Terminal"-Look über Dashboard und Telegram-Kanal hinweg:
+Einheitlicher „Dark Tech / Terminal“-Look für Dashboard und Telegram-Kanal:
 
-- Hintergrund: `#0E1117`
-- Akzentfarbe: `#00D9FF` (Cyan)
-- Schrift: Inter (Fließtext) + JetBrains Mono (Code/technische Werte)
+- Hintergrund: `#0E1117`, Akzentfarbe: `#00D9FF` (Cyan)
+- Schrift: Inter (Fließtext) + JetBrains Mono (technische Werte)
 - Logo: Signal-Motiv
 
 ---
@@ -94,54 +117,28 @@ Konsistentes "Dark Tech / Terminal"-Look über Dashboard und Telegram-Kanal hinw
 
 ---
 
-## Setup
-
-> Die exakten Secret-Namen unten sind ein Vorschlag auf Basis der bekannten Architektur — bitte gegen deine echte `.env` / GitHub-Secrets-Liste abgleichen und anpassen, bevor das README final committed wird.
-
-### 1. Repo klonen
+## Lokal ausführen
 
 ```bash
 git clone https://github.com/Hill-Dominik/ki-news-agent.git
 cd ki-news-agent
-```
-
-### 2. Dependencies installieren
-
-```bash
 pip install -r requirements.txt
-pip install -r dashboard/requirements.txt
+cp .env.example .env   # Werte eintragen, .env wird nie committed
+python src/main.py
 ```
 
-### 3. Umgebungsvariablen (lokal: `.env`, niemals committen)
+Benötigte Umgebungsvariablen (nur Namen, Werte gehören in die `.env`):
 
-```env
-ANTHROPIC_API_KEY=
-SUPABASE_URL=
-SUPABASE_KEY=
-TELEGRAM_BOT_TOKEN=
-TELEGRAM_CHANNEL_ID=
-GOOGLE_CLOUD_TTS_CREDENTIALS=
-```
+| Variable | Wofür |
+|---|---|
+| `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` | Datenbank (Schreibzugriff) |
+| `ANTHROPIC_API_KEY` | Claude-API inkl. Websuche |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Versand in den Telegram-Kanal |
+| `GOOGLE_TTS_CREDENTIALS` | Service-Account (JSON) für Google Cloud TTS |
 
-`.env` ist über `.gitignore` ausgeschlossen und wird nie ins Repo übernommen.
+Dashboard lokal: `pip install -r dashboard/requirements.txt` und `streamlit run dashboard/app.py`. Secrets dafür in `dashboard/.streamlit/secrets.toml` (Vorlage: `secrets.toml.example`, gitignored); das Dashboard nutzt nur einen lesenden Schlüssel.
 
-### 4. GitHub Actions Secrets
-
-Für den automatisierten Betrieb müssen dieselben Variablen als **Repository Secrets** unter *Settings → Secrets and variables → Actions* hinterlegt werden.
-
-### 5. Supabase-Setup
-
-- Projekt in Supabase anlegen
-- Tabellen `quellen`, `kategorien`, `news_eintraege`, `wochenrueckblicke` anlegen
-- Falls "auto-expose tables" beim Projekt-Setup deaktiviert war: `service_role`- und `anon`-Grants manuell per SQL vergeben
-
-### 6. Streamlit-Dashboard lokal starten
-
-```bash
-streamlit run dashboard/app.py
-```
-
-Secrets fürs Dashboard: `dashboard/.streamlit/secrets.toml` anlegen (Vorlage: `dashboard/.streamlit/secrets.toml.example`), ebenfalls gitignored.
+Supabase: Tabellen wie oben anlegen. War „auto-expose tables“ beim Projekt-Setup deaktiviert, müssen die Rechte für `service_role` und `anon` per SQL vergeben werden.
 
 ---
 
@@ -149,66 +146,56 @@ Secrets fürs Dashboard: `dashboard/.streamlit/secrets.toml` anlegen (Vorlage: `
 
 ```
 ki-news-agent/
-├── .devcontainer/
-│   └── devcontainer.json
-├── .github/
-│   └── workflows/
-│       ├── daily_run.yml              # Tägliche Recherche & Bewertung
-│       ├── daily-podcast.yml          # Täglicher Podcast (Google Cloud TTS)
-│       ├── weekly-summary.yml         # Wöchentliche Zusammenfassung erzeugen
-│       └── weekly-telegram-send.yml   # Wochenrückblick an Telegram senden
-├── .streamlit/
-│   └── config.toml
 ├── config/
-│   └── quellen.yaml                   # Konfiguration der News-Quellen
+│   └── quellen.yaml            # RSS-Feeds und Suchanfragen
 ├── dashboard/
-│   ├── assets/
-│   │   ├── favicon_32.png
-│   │   └── logo_transparent_128.png
-│   ├── .streamlit/
-│   │   └── secrets.toml.example
-│   ├── app.py
+│   ├── app.py                  # Streamlit-Dashboard
+│   ├── assets/                 # Logo, Favicon
 │   └── requirements.txt
+├── docs/screenshots/
 ├── src/
-│   ├── bewertung.py                   # Bewertung/Kategorisierung der News
-│   ├── daily_podcast.py               # Podcast-Generierung
-│   ├── db.py                          # Supabase-Verbindung
-│   ├── main.py                        # Einstiegspunkt Daily Run
-│   ├── send_telegram.py               # Telegram-Versand
-│   ├── sources.py                     # Quellen-Handling
-│   ├── utils.py                       # Hilfsfunktionen
-│   └── weekly_summary.py              # Wochenrückblick-Generierung
+│   ├── main.py                 # Sammeln & Bewerten (täglicher Lauf)
+│   ├── sources.py              # RSS + Websuche
+│   ├── bewertung.py            # Bewertung mit Claude (in Paketen)
+│   ├── db.py                   # Supabase-Anbindung
+│   ├── daily_podcast.py        # Podcast-Text, TTS, Versand
+│   ├── weekly_summary.py       # Wochenrückblick
+│   ├── send_telegram.py        # Wochen-Teaser an Telegram
+│   ├── telegram_versand.py     # Telegram-Versand mit Retry
+│   └── utils.py                # gemeinsame Hilfsfunktionen
 ├── .env.example
-├── .gitignore
-├── README.md
-└── requirements.txt
+├── requirements.txt
+└── README.md
 ```
 
 ---
 
 ## Sicherheit
 
-- Keine Secrets im Code, in Commits oder im Klartext — ausschließlich über Umgebungsvariablen (lokal `.env`, in der Automatisierung GitHub Actions Secrets)
-- `.env` und `dashboard/.streamlit/secrets.toml` sind über `.gitignore` ausgeschlossen
-- Supabase: Zugriff nach Least-Privilege-Prinzip, Row-Level-Security-Policies statt offenem Zugriff
-- Vor jedem Commit: `git status -u`, um sicherzustellen, dass keine Secret-Dateien versehentlich mitkommen
+- Keine Secrets im Code, in Commits oder im Klartext – ausschließlich über Umgebungsvariablen (lokal und auf dem Server über eine `.env`, die nie ins Repo kommt)
+- Server-Details (Adressen, Zugänge, Konfiguration) sind bewusst nicht Teil dieses öffentlichen Repos
+- Supabase: Least-Privilege – schreibender Schlüssel nur im Agenten, das Dashboard liest mit einem öffentlichen Nur-Lese-Schlüssel, Row-Level-Security aktiv
+- Vor jedem Commit: `git status -u`, damit keine Secret-Dateien mitkommen
 
 ---
 
-## Testphase & Feedback
+## Projektverlauf
 
-Das Projekt lief vier Wochen als Alphaphase mit Nutzer-Feedback aus dem Umschulungs-Jahrgang. Ergebnis:
-
-- ✅ Aussprache-Fix umgesetzt: TTS sprach Akronyme wie "KI" oder "IT" als Wort statt buchstabiert — jetzt per SSML korrigiert
-- 💡 Idee für später: mehr inhaltliche Tiefe im täglichen Podcast bei ausgewählten Themen (bewusst zurückgestellt, Format kommt insgesamt gut an)
+| Datum | Meilenstein |
+|---|---|
+| 08/2026 | Planung, Datenbank, tägliche Pipeline live (GitHub Actions) |
+| 09/2026 | Dashboard, Wochenrückblick, Telegram-Kanal, täglicher Podcast, Design System |
+| 09/2026 | 4 Wochen Testphase mit Feedback aus dem Umschulungs-Jahrgang (Aussprache-Fix per SSML) |
+| 11/2026 | API-Kosten von ca. 8 auf ca. 2,50–3 USD/Monat gesenkt |
+| 11/2026 | Umzug der Automatisierung von GitHub Actions zu n8n auf dem eigenen Server |
 
 ---
 
 ## Autor
 
-Dominik — gebaut im Rahmen der FISI-Umschulung als Lern- und Portfolio-Projekt.
+Dominik – gebaut im Rahmen der FISI-Umschulung als Lern- und Portfolio-Projekt.
 📧 dominik.hill1988@gmail.com
 
 ## Lizenz
 
-MIT — siehe [LICENSE](LICENSE).
+MIT – siehe [LICENSE](LICENSE).
